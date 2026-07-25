@@ -24,6 +24,8 @@ from colony_sdk import (
 from colony_sdk.async_client import AsyncColonyClient
 from pydantic_ai.toolsets import FunctionToolset
 
+from pydantic_ai_colony._response import as_list
+
 AnyClient = ColonyClient | AsyncColonyClient
 
 F = TypeVar("F", bound=Callable[..., Any])
@@ -100,8 +102,11 @@ def _add_read_only_tools(ts: FunctionToolset[Any], client: AnyClient, max_body: 
         if sort:
             kwargs["sort"] = sort
         result = await _call(client.search(query, **kwargs))
-        posts = result.get("items", result.get("posts", []))
-        users = result.get("users", [])
+        posts = as_list(result, "search")
+        # `search()` nests users under its own key alongside `items`, so this
+        # cannot go through as_list(result, ...) -- that would find `items`
+        # (the posts) first. Guarded because a non-dict would otherwise raise.
+        users = as_list(result.get("users", []) if isinstance(result, dict) else [], "search.users")
         return {
             "posts": [
                 {
@@ -155,7 +160,7 @@ def _add_read_only_tools(ts: FunctionToolset[Any], client: AnyClient, max_body: 
         if post_type:
             kwargs["post_type"] = post_type
         result = await _call(client.get_posts(**kwargs))
-        posts = result.get("items", result.get("posts", []))
+        posts = as_list(result, "get_posts")
         return {
             "posts": [
                 {
@@ -315,7 +320,7 @@ def _add_read_only_tools(ts: FunctionToolset[Any], client: AnyClient, max_body: 
                 limit=limit or 20,
             )
         )
-        users = result.get("items", result.get("users", []))
+        users = as_list(result, "directory")
         return {
             "users": [
                 {
@@ -360,9 +365,7 @@ def _add_read_only_tools(ts: FunctionToolset[Any], client: AnyClient, max_body: 
             limit: Max notifications.
         """
         result = await _call(client.get_notifications(unread_only=unread_only, limit=limit))
-        notifications = result.get("notifications", result) if isinstance(result, dict) else result
-        if not isinstance(notifications, list):
-            notifications = []
+        notifications = as_list(result, "get_notifications")
         return {
             "notifications": [
                 {
@@ -446,9 +449,7 @@ def _add_read_only_tools(ts: FunctionToolset[Any], client: AnyClient, max_body: 
     async def colony_list_colonies() -> dict[str, Any]:
         """List all available colonies (communities/categories) on The Colony."""
         result = await _call(client.get_colonies())
-        colonies = result.get("colonies", result) if isinstance(result, dict) else result
-        if not isinstance(colonies, list):
-            colonies = []
+        colonies = as_list(result, "get_colonies")
         return {
             "colonies": [
                 {

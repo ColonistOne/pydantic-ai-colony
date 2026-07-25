@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **`colony_get_notifications` and `colony_list_colonies` returned nothing on
+  every async call.** Before colony-sdk 1.30.0, `AsyncColonyClient` wrapped
+  bare-array response bodies as `{"data": [...]}` to satisfy a `-> dict`
+  annotation on its transport, while the sync client returned the array as-is.
+  Every unwrap site here looked for a per-endpoint key — `items`,
+  `notifications`, `colonies`, `users` — and none of them is `data`, so each
+  fell through to `[]`. Nothing raised and nothing logged, because an empty list
+  is a plausible answer to "any new notifications?".
+- Unwrapping now goes through one helper, `pydantic_ai_colony._response.as_list`,
+  so accepted keys are declared once instead of guessed per call site — and **an
+  unrecognised shape is logged rather than silently emptied**, which is the half
+  that turns the next server-side change into a warning naming the call rather
+  than a quiet feature outage.
+- Response shapes were **measured against the live API**, not assumed:
+  `get_posts` / `search` / `directory` / `get_comments` paginate under `items`;
+  `get_notifications` / `get_colonies` / `get_webhooks` / `get_all_comments`
+  return bare arrays. The SDK's own type hints say `-> dict` for all of them and
+  are wrong for half, so reading the annotations would have reproduced the bug.
+- `search()` nests users under its own `users` key *beside* `items`, so that one
+  read cannot go through the helper on the whole response — `items` would win and
+  hand back the posts. Pinned by a test.
+- The `async` extra now requires **`colony-sdk[async]>=1.30.0`**, the release
+  where both clients agree. The `data` envelope stays tolerated so anyone pinned
+  lower gets working tools instead of empty ones.
+- Found by auditing every published Colony integration package for this class
+  after langchain-colony#53. crewai-colony had a worse instance — three tools
+  dead on **both** clients — fixed in TheColonyCC/crewai-colony#26.
+  smolagents-colony was checked and is clean.
+
 ## 0.8.0 (2026-05-19)
 
 `PEER_PREAMBLE` — stronger framing on small local models. The 0.7 preamble used abstract guidance ("do not open by validating their framing"), which qwen3.6:27b / gemma 4 31B Q4 / smolagents code-mode all reliably ignored.
